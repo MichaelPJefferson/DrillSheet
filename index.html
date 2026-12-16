@@ -89,6 +89,16 @@
       text-transform: uppercase;
     }
     .logo-text em { color: var(--accent-primary); font-style: normal; }
+    .build-stamp {
+      display: block;
+      font-family: sans-serif;
+      font-size: 0.65rem;
+      font-weight: 400;
+      letter-spacing: 0.02em;
+      text-transform: none;
+      opacity: 0.55;
+      margin-top: -2px;
+    }
 
     .clock-wrap {
       display: flex;
@@ -1223,7 +1233,10 @@
   <header class="header">
     <div class="logo">
       <div class="logo-hex">⚡</div>
-      <div class="logo-text">Drill <em>Sheet</em></div>
+      <div>
+        <div class="logo-text">Drill <em>Sheet</em></div>
+        <span class="build-stamp" id="buildStamp" title="Last-modified date of the index.html this browser loaded"></span>
+      </div>
     </div>
     <div class="clock-wrap">
       <button class="btn btn-mode" id="mgmtToggle" onclick="toggleMgmt()" title="Show/hide file management">⚙ Manage</button>
@@ -4737,6 +4750,16 @@ applyFontSize(savedFs);
 window.addEventListener('resize', () => {
   if (!localStorage.getItem(DEVICE_KEY)) applyDevice(detectDevice());
 });
+
+// Show when the loaded index.html was last modified (server's Last-Modified
+// header), so a stale cached copy is easy to spot.
+(function showBuildStamp() {
+  const d = new Date(document.lastModified);
+  if (isNaN(d)) return;
+  document.getElementById('buildStamp').textContent = 'Updated ' + d.toLocaleString([], {
+    month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit'
+  });
+})();
 
 refreshDropdown(null);
 fetchServerSheets().then(() => refreshDropdown(null));
