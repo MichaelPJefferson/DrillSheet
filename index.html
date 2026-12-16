@@ -4277,6 +4277,10 @@ async function spotifyReconcile() {
   // side may be a relinked substitute, so the original URIs count as a match.
   const playing = [st.item.uri, st.item.linked_from && st.item.linked_from.uri];
   if (playing.includes(want.uri) || (want.linked && playing.includes(want.linked))) return;
+  // Same song under another ID — a remaster, compilation or regional copy that
+  // Spotify swapped in without reporting linked_from. Matching IDs alone made
+  // reconcile "correct" a song that was already right, restarting it twice.
+  if (want.name && st.item.name && looseMatch(want.name, st.item.name)) return;
 
   // Direction matters. Spotify AHEAD of the sheet (crossfade starting the next
   // song early, a skip on the phone, a track a little shorter than we timed)
@@ -4302,8 +4306,12 @@ async function spotifyReconcile() {
   if (!sameContext) {
     spotifyWarn('Spotify moved to another playlist — pulling it back.');
   } else {
-    spotifyWarn('Drifted off track ' + (spotifyWantIdx + 1) + ' — correcting.');
+    // Name both songs, so a wrong correction explains itself on screen.
+    spotifyWarn('Drifted off track ' + (spotifyWantIdx + 1) + ': wanted "' + want.name
+      + '", Spotify is playing "' + st.item.name + '" — correcting.');
   }
+  console.warn('Spotify drift', { row: spotifyWantIdx, pos, want, playing: st.item.uri,
+    playingName: st.item.name, linkedFrom: st.item.linked_from, context: st.context && st.context.uri });
   // Rejoin the wanted track where it would be by now, not from the top. This is
   // real track time — wall clock since Spotify accepted the play of this very
   // track, plus where that play started — not drill-row time.
