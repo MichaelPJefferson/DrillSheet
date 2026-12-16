@@ -3448,6 +3448,7 @@ let spotifyWantSeek = 0;       // ms into that track (resume only)
 let spotifyRetryAt  = 0;       // back off until this time after a failure
 let spotifyLastPlayAt = 0;     // when a play last succeeded
 let spotifyPlaySeek   = 0;     // ms into the track that play started at
+let spotifySoftIdx    = -1;    // row reached by natural row change: adopt, don't restart
 let spotifyFixIdx     = -1;    // row the drift corrections below are counted for
 let spotifyFixCount   = 0;     // corrections issued for that row so far
 const SPOT_MAX_FIXES  = 2;     // then stop restarting the song and say so
@@ -3976,6 +3977,27 @@ async function spotifyPlayRow(idx, trackPositionMs) {
   const uri = playlistFor(currentFile);
   spotifyBusy = true;
   try {
+    // Natural row change: if Spotify already moved onto this track by itself,
+    // adopt it instead of restarting it. Explicit seeks, Start/Resume and drift
+    // corrections never set spotifySoftIdx, so they still play as before.
+    if (spotifySoftIdx === idx && !(trackPositionMs > 0)) {
+      spotifySoftIdx = -1;
+      const st = await spotifyApi('/me/player?market=from_token').catch(() => null);
+      const t = spotifyTracks[pos];
+      if (t && st && st.is_playing && st.item && st.context && st.context.uri === uri) {
+        const playing = [st.item.uri, st.item.linked_from && st.item.linked_from.uri];
+        if (playing.includes(t.uri) || (t.linked && playing.includes(t.linked))) {
+          spotifyLastIdx    = idx;
+          spotifyWantSeek   = 0;
+          // Back-date the "play" so reconcile's end-of-track maths stays right.
+          spotifyLastPlayAt = Date.now() - (st.progress_ms || 0);
+          spotifyPlaySeek   = 0;
+          spotifyRetryAt    = 0;
+          spotifyNote('Track ' + (idx + 1) + ' already playing');
+          return;
+        }
+      }
+    }
     const body = { context_uri: uri, offset: { position: pos } };
     if (trackPositionMs > 0) body.position_ms = Math.round(trackPositionMs);
     try {
@@ -4288,6 +4310,7 @@ async function spotifyReconcile() {
   spotifyWantSeek = (spotifyLastIdx === spotifyWantIdx)
     ? Math.max(0, now - spotifyLastPlayAt + spotifyPlaySeek)
     : 0;
+  spotifySoftIdx = -1;   // a correction must really play, not adopt
   spotifyLastIdx = -1;   // force spotifyFlush to reissue
   spotifyFlush();
 }
@@ -4352,7 +4375,14 @@ function spotifyFollowTimer() {
 // each row boundary re-syncs the playlist and drift never accumulates.
 function spotifySyncRow(idx) {
   if (!spotifyActive() || timerState !== 'running') return;
-  if (idx !== spotifyWantIdx) { spotifyWantIdx = idx; spotifyWantSeek = 0; }
+  if (idx !== spotifyWantIdx) {
+    // A natural row change (the previous row's play had landed, and this is not
+    // an explicit seek, which resets spotifyWantIdx to -1). When the previous
+    // song was shorter than its row, Spotify has already auto-advanced onto
+    // this track — so spotifyPlayRow checks before restarting it from the top.
+    spotifySoftIdx = (spotifyWantIdx >= 0 && spotifyLastIdx === spotifyWantIdx) ? idx : -1;
+    spotifyWantIdx = idx; spotifyWantSeek = 0;
+  }
   spotifyFlush();
 }
 
@@ -4360,7 +4390,7 @@ function spotifyReset() {
   spotifyLastIdx = -1; spotifyWantIdx = -1; spotifyWantSeek = 0;
   spotifyRetryAt = 0; spotifyLastPlayAt = 0; spotifyPlaySeek = 0;
   spotifySelfPaused = false; spotifyPausedAt = null;
-  spotifyFixIdx = -1; spotifyFixCount = 0;
+  spotifyFixIdx = -1; spotifyFixCount = 0; spotifySoftIdx = -1;
 }
 
 // An explicit seek (Prev / Next / swipe / clicking a row) means "(re)start this
