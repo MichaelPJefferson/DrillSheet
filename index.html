@@ -4243,6 +4243,19 @@ async function spotifyReconcile() {
   const playing = [st.item.uri, st.item.linked_from && st.item.linked_from.uri];
   if (playing.includes(want.uri) || (want.linked && playing.includes(want.linked))) return;
 
+  // Direction matters. Spotify AHEAD of the sheet (crossfade starting the next
+  // song early, a skip on the phone, a track a little shorter than we timed)
+  // must never be "corrected" — that dragged it backwards and restarted the
+  // song. The next row boundary re-syncs anyway. Only a Spotify that is BEHIND,
+  // or off in another playlist, gets pulled forward.
+  const sameContext = !st.context || st.context.uri === playlistFor(currentFile);
+  if (sameContext) {
+    const isPlaying = t => t && (playing.includes(t.uri) || (t.linked && playing.includes(t.linked)));
+    for (let p = pos + 1; p < spotifyTracks.length; p++) {
+      if (isPlaying(spotifyTracks[p])) return;   // ahead — leave it alone
+    }
+  }
+
   if (spotifyFixIdx !== spotifyWantIdx) { spotifyFixIdx = spotifyWantIdx; spotifyFixCount = 0; }
   if (spotifyFixCount >= SPOT_MAX_FIXES) {
     spotifyFixCount++;   // past the limit: the early return above now applies
@@ -4251,11 +4264,17 @@ async function spotifyReconcile() {
     return;
   }
   spotifyFixCount++;
-  if (st.context && st.context.uri !== playlistFor(currentFile)) {
+  if (!sameContext) {
     spotifyWarn('Spotify moved to another playlist — pulling it back.');
   } else {
     spotifyWarn('Drifted off track ' + (spotifyWantIdx + 1) + ' — correcting.');
   }
+  // Rejoin the wanted track where it would be by now, not from the top. This is
+  // real track time — wall clock since Spotify accepted the play of this very
+  // track, plus where that play started — not drill-row time.
+  spotifyWantSeek = (spotifyLastIdx === spotifyWantIdx)
+    ? Math.max(0, now - spotifyLastPlayAt + spotifyPlaySeek)
+    : 0;
   spotifyLastIdx = -1;   // force spotifyFlush to reissue
   spotifyFlush();
 }
